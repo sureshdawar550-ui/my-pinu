@@ -1,3 +1,4 @@
+
 const express = require('express');
 const https = require('https');
 
@@ -13,9 +14,9 @@ app.get('/', (req, res) => {
     });
 });
 
+// Existing Groq AI Teacher
 app.get('/api/suresh-ai', (req, res) => {
     const userPrompt = req.query.prompt || "Hello Suresh AI";
-
     const apiKey = process.env.GROQ_API_KEY;
 
     if (!apiKey) {
@@ -28,10 +29,7 @@ app.get('/api/suresh-ai', (req, res) => {
     const postData = JSON.stringify({
         model: "openai/gpt-oss-20b",
         messages: [
-            {
-                role: "user",
-                content: userPrompt
-            }
+            { role: "user", content: userPrompt }
         ]
     });
 
@@ -50,41 +48,38 @@ app.get('/api/suresh-ai', (req, res) => {
     const groqReq = https.request(options, (groqRes) => {
         let responseData = '';
 
-        groqRes.on('data', (chunk) => {
+        groqRes.on('data', chunk => {
             responseData += chunk;
         });
 
         groqRes.on('end', () => {
             try {
-                const parsedData = JSON.parse(responseData);
+                const data = JSON.parse(responseData);
 
-                if (parsedData.error) {
-                    return res.status(200).json({
+                if (data.error) {
+                    return res.json({
                         success: false,
                         question: userPrompt,
-                        answer: "Groq Error: " + parsedData.error.message
+                        answer: "Groq Error: " + data.error.message
                     });
                 }
 
                 res.json({
                     success: true,
                     question: userPrompt,
-                    answer: parsedData.choices[0].message.content
+                    answer: data.choices[0].message.content
                 });
-
             } catch (error) {
                 res.status(500).json({
                     success: false,
                     question: userPrompt,
-                    answer: "API Error: जवाब समझने में दिक्कत हुई।"
+                    answer: "API Error"
                 });
             }
         });
     });
 
-    groqReq.on('error', (error) => {
-        console.error("Connection Error:", error);
-
+    groqReq.on('error', () => {
         res.status(500).json({
             success: false,
             question: userPrompt,
@@ -94,6 +89,66 @@ app.get('/api/suresh-ai', (req, res) => {
 
     groqReq.write(postData);
     groqReq.end();
+});
+
+// Google Gemini Integration
+async function askGemini(prompt) {
+    const apiKey = process.env.GEMINI_API_KEY;
+    const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+
+    if (!apiKey) {
+        throw new Error("GEMINI_API_KEY missing");
+    }
+
+    const response = await fetch(
+        "https://generativelanguage.googleapis.com/v1beta/models/" +
+        encodeURIComponent(model) +
+        ":generateContent",
+        {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "x-goog-api-key": apiKey
+            },
+            body: JSON.stringify({
+                contents: [{
+                    parts: [{ text: prompt }]
+                }],
+                generationConfig: {
+                    temperature: 0.2,
+                    maxOutputTokens: 2048
+                }
+            }),
+            signal: AbortSignal.timeout(60000)
+        }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+        throw new Error("Gemini HTTP " + response.status);
+    }
+
+    const answer = data.candidates?.[0]?.content?.parts
+        ?.filter(part => !part.thought)
+        .map(part => part.text || "")
+        .join("");
+
+    if (!answer) {
+        throw new Error("Empty Gemini response");
+    }
+
+    return answer;
+}
+
+// Safe configuration status
+app.get('/api/gemini/status', (req, res) => {
+    res.json({
+        success: Boolean(process.env.GEMINI_API_KEY),
+        provider: "Google Gemini",
+        model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
+        message: "Gemini configuration status"
+    });
 });
 
 app.listen(port, '0.0.0.0', () => {
