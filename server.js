@@ -182,6 +182,75 @@ app.post('/api/gemini/test', async (req, res) => {
     }
 });
 
+const pmFirebaseAdmin = require('firebase-admin');
+const pmFirebaseFs = require('fs');
+
+let pmFirebaseDb = null;
+
+try {
+    const credentials = JSON.parse(
+        pmFirebaseFs.readFileSync(
+            '/etc/secrets/firebase-admin.json',
+            'utf8'
+        )
+    );
+
+    if (!pmFirebaseAdmin.apps.length) {
+        pmFirebaseAdmin.initializeApp({
+            credential: pmFirebaseAdmin.credential.cert(credentials)
+        });
+    }
+
+    pmFirebaseDb = pmFirebaseAdmin.firestore();
+    console.log("Firebase Admin initialized");
+
+} catch (error) {
+    console.error("Firebase initialization failed");
+}
+
+app.post('/api/firebase/test', async (req, res) => {
+    const token = process.env.ADMIN_TEST_TOKEN;
+
+    if (!token || req.headers['x-admin-token'] !== token) {
+        return res.status(401).json({
+            success: false,
+            message: "Unauthorized"
+        });
+    }
+
+    if (!pmFirebaseDb) {
+        return res.status(503).json({
+            success: false,
+            message: "Firebase not initialized"
+        });
+    }
+
+    try {
+        const ref = pmFirebaseDb.collection('_system').doc('health');
+
+        await ref.set({
+            status: "active",
+            updatedAt: pmFirebaseAdmin.firestore.FieldValue.serverTimestamp()
+        });
+
+        const snapshot = await ref.get();
+
+        res.json({
+            success: snapshot.exists &&
+                     snapshot.data().status === "active",
+            database: "Cloud Firestore",
+            message: "Firebase read/write test completed"
+        });
+
+    } catch (error) {
+        res.status(502).json({
+            success: false,
+            message: "Firebase read/write failed",
+            code: error.code || "UNKNOWN"
+        });
+    }
+});
+
 require('./pm-mock-v6064/routes.cjs').mount(app);
 app.listen(port, '0.0.0.0', () => {
     console.log(`Server running on port ${port}`);
