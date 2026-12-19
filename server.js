@@ -151,6 +151,35 @@ app.get('/api/gemini/status', (req, res) => {
     });
 });
 
+app.post('/api/gemini/test', async (req, res) => {
+    const token = process.env.ADMIN_TEST_TOKEN;
+
+    if (!token || req.headers['x-admin-token'] !== token) {
+        return res.status(401).json({
+            success: false,
+            message: "Unauthorized"
+        });
+    }
+
+    try {
+        const answer = await askGemini(
+            "What is 25 + 25? Reply with only the number."
+        );
+
+        res.json({
+            success: true,
+            provider: "Google Gemini",
+            answer: answer
+        });
+
+    } catch (error) {
+        res.status(502).json({
+            success: false,
+            message: error.message
+        });
+    }
+});
+
 app.listen(port, '0.0.0.0', () => {
     console.log(`Server running on port ${port}`);
 });
