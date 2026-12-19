@@ -3,6 +3,8 @@ const express = require('express');
 const https = require('https');
 
 const app = express();
+// PM_MOCK_V6064: larger reviewed exam JSON only on this prefix.
+app.use('/api/mock/v6064', express.json({limit:'512kb'}));
 const port = process.env.PORT || 3000;
 
 app.use(express.json());
@@ -180,6 +182,7 @@ app.post('/api/gemini/test', async (req, res) => {
     }
 });
 
+require('./pm-mock-v6064/routes.cjs').mount(app);
 app.listen(port, '0.0.0.0', () => {
     console.log(`Server running on port ${port}`);
 });
