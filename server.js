@@ -203,9 +203,8 @@ try {
 
     pmFirebaseDb = pmFirebaseAdmin.firestore();
     console.log("Firebase Admin initialized");
-
 } catch (error) {
-    console.error("Firebase initialization failed");
+    console.error("Firebase initialization failed:", error.code || "", error.message);
 }
 
 app.post('/api/firebase/test', async (req, res) => {
