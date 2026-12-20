@@ -1,9 +1,13 @@
 
 const express = require('express');
 const https = require('https');
+const fs = require('fs');
+
+const { initializeApp, getApps, cert } = require('firebase-admin/app');
+const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 
 const app = express();
-// PM_MOCK_V6064: larger reviewed exam JSON only on this prefix.
+
 app.use('/api/mock/v6064', express.json({limit:'512kb'}));
 const port = process.env.PORT || 3000;
 
@@ -143,7 +147,7 @@ async function askGemini(prompt) {
     return answer;
 }
 
-// Safe configuration status
+// Gemini status
 app.get('/api/gemini/status', (req, res) => {
     res.json({
         success: Boolean(process.env.GEMINI_API_KEY),
@@ -153,6 +157,7 @@ app.get('/api/gemini/status', (req, res) => {
     });
 });
 
+// Gemini test
 app.post('/api/gemini/test', async (req, res) => {
     const token = process.env.ADMIN_TEST_TOKEN;
 
@@ -182,31 +187,36 @@ app.post('/api/gemini/test', async (req, res) => {
     }
 });
 
-const pmFirebaseAdmin = require('firebase-admin');
-const pmFirebaseFs = require('fs');
-
+// Firebase Admin SDK FIX
 let pmFirebaseDb = null;
 
 try {
     const credentials = JSON.parse(
-        pmFirebaseFs.readFileSync(
+        fs.readFileSync(
             '/etc/secrets/firebase-admin.json',
             'utf8'
         )
     );
 
-    if (!pmFirebaseAdmin.apps.length) {
-        pmFirebaseAdmin.initializeApp({
-            credential: pmFirebaseAdmin.credential.cert(credentials)
-        });
-    }
+    const firebaseApp = getApps().length === 0
+        ? initializeApp({
+            credential: cert(credentials)
+        })
+        : getApps()[0];
 
-    pmFirebaseDb = pmFirebaseAdmin.firestore();
+    pmFirebaseDb = getFirestore(firebaseApp);
+
     console.log("Firebase Admin initialized");
+
 } catch (error) {
-    console.error("Firebase initialization failed:", error.code || "", error.message);
+    console.error(
+        "Firebase initialization failed:",
+        error.code || "",
+        error.message
+    );
 }
 
+// Firebase read/write test
 app.post('/api/firebase/test', async (req, res) => {
     const token = process.env.ADMIN_TEST_TOKEN;
 
@@ -225,11 +235,13 @@ app.post('/api/firebase/test', async (req, res) => {
     }
 
     try {
-        const ref = pmFirebaseDb.collection('_system').doc('health');
+        const ref = pmFirebaseDb
+            .collection('_system')
+            .doc('health');
 
         await ref.set({
             status: "active",
-            updatedAt: pmFirebaseAdmin.firestore.FieldValue.serverTimestamp()
+            updatedAt: FieldValue.serverTimestamp()
         });
 
         const snapshot = await ref.get();
@@ -242,6 +254,12 @@ app.post('/api/firebase/test', async (req, res) => {
         });
 
     } catch (error) {
+        console.error(
+            "Firestore test failed:",
+            error.code || "",
+            error.message
+        );
+
         res.status(502).json({
             success: false,
             message: "Firebase read/write failed",
@@ -250,7 +268,10 @@ app.post('/api/firebase/test', async (req, res) => {
     }
 });
 
+// Existing V6064 Mock Test
 require('./pm-mock-v6064/routes.cjs').mount(app);
+
+// Start Server
 app.listen(port, '0.0.0.0', () => {
     console.log(`Server running on port ${port}`);
 });
